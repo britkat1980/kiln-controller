@@ -527,6 +527,9 @@ class Oven(threading.Thread):
         self.temperature = 0
         self.time_step = config.sensor_time_wait
         self.alert_manager = None
+        # returns the next scheduled firing (Scheduler.next_run) for the
+        # status broadcast; set by kiln-controller
+        self.next_scheduled = None
         # set by set_ovenwatcher() after construction; the control
         # thread starts in __init__ (subclasses) and may attempt an
         # automatic restart before the watcher is attached, so this
@@ -992,6 +995,16 @@ class Oven(threading.Thread):
         cone_index, cone = self.heat_work.equivalent()
         state['cone_index'] = None if cone_index is None else round(cone_index, 2)
         state['cone'] = cone
+        # the next scheduled firing, so a display can say the kiln is
+        # waiting to start rather than just idle. never let a scheduler
+        # problem break the status broadcast.
+        next_scheduled = None
+        if self.next_scheduled:
+            try:
+                next_scheduled = self.next_scheduled()
+            except Exception:
+                log.exception("next scheduled firing lookup failed")
+        state['next_scheduled'] = next_scheduled
         return state
 
     def get_display_pidstats(self):

@@ -1572,3 +1572,33 @@ def test_no_kiosk_return_in_a_normal_browser():
     assert js.eval('startKioskReturn()') is False
     assert js.eval('timers.length') == 0
     assert js.eval('link.href') == '/glance'
+
+
+########################################################################
+# status badge: idle with a firing scheduled
+########################################################################
+
+def _badge(js, state_name, queued):
+    js.eval('state = %s;' % json.dumps(state_name))
+    js.eval('next_scheduled = %s;' % json.dumps(queued))
+    js.eval('var el = { className: "", innerHTML: "", title: "" };')
+    js.eval('document = { getElementById: function(id) { return id === "overview_status" ? el : null; } };')
+    js.eval('updateOverviewStatus();')
+
+
+def test_status_badge_scheduled_when_idle_with_a_firing_queued(js):
+    _badge(js, 'IDLE', {'profile': 'cone-6-glaze-drop-hold', 'start_time': 1795216080, 'chained': False})
+    assert js.eval('el.innerHTML') == 'Scheduled'
+    assert js.eval('el.className') == 'badge overview-status text-bg-info'
+    assert js.eval('el.title').startswith('cone-6-glaze-drop-hold at ')
+
+
+def test_status_badge_scheduled_chained(js):
+    _badge(js, 'IDLE', {'profile': 'glaze', 'start_time': 1, 'chained': True})
+    assert js.eval('el.title') == 'glaze after the current firing'
+
+
+def test_status_badge_running_ignores_queued_firing(js):
+    _badge(js, 'RUNNING', {'profile': 'glaze', 'start_time': 1, 'chained': True})
+    assert js.eval('el.innerHTML') == 'Running'
+    assert js.eval('el.title') == ''

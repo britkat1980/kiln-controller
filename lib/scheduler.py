@@ -92,6 +92,20 @@ class Scheduler(object):
         with self.lock:
             return list(self.schedules)
 
+    def next_run(self):
+        '''the next scheduled firing that has not started yet, as
+        {"id", "profile", "start_time", "chained"}, or None. a chained
+        run's start_time is an estimate (it starts once the firing it
+        follows ends) and is used only to order it.'''
+        with self.lock:
+            waiting = [e for e in self.schedules if not e.get('fired')]
+        if not waiting:
+            return None
+        entry = min(waiting, key=lambda e: e.get('start_time') or 0)
+        return {'id': entry['id'], 'profile': entry['profile'],
+                'start_time': entry.get('start_time'),
+                'chained': bool(entry.get('chain_after'))}
+
     def pending(self, now=None):
         '''scheduled runs which should be (re)attempted. a plain run is
         pending once its start time arrives. a chained run is pending

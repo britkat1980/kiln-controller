@@ -2075,3 +2075,29 @@ def test_temp_sensor_real_hardware_spi(monkeypatch):
                         types.SimpleNamespace(SPI=lambda: 'hw-spi'))
     sensor = oven_module().TempSensorReal()
     assert sensor.spi == 'hw-spi'
+
+
+########################################################################
+# next scheduled firing in the status broadcast
+########################################################################
+
+def test_get_state_next_scheduled_defaults_to_none():
+    assert Oven().get_state()['next_scheduled'] is None
+
+
+def test_get_state_reports_next_scheduled():
+    oven = Oven()
+    nxt = {'id': 'abc', 'profile': 'glaze', 'start_time': 1000, 'chained': False}
+    oven.next_scheduled = lambda: nxt
+    assert oven.get_state()['next_scheduled'] == nxt
+
+
+def test_get_state_survives_a_scheduler_error():
+    oven = Oven()
+
+    def broken():
+        raise RuntimeError("disk gone")
+    oven.next_scheduled = broken
+    state = oven.get_state()
+    assert state['next_scheduled'] is None
+    assert state['state'] == 'IDLE'

@@ -60,6 +60,9 @@ ENTITIES = {
     # cone 01 = 0, cone 02 = -1, ...)
     'cone': ('sensor', '', 'Cone Equivalent', False, 'mdi:triangle-outline'),
     'cone_number': ('sensor', 'measurement', 'Cone Number', False, 'mdi:triangle-outline'),
+    # start time of the next scheduled firing (a timestamp, so home
+    # assistant shows "in 2 hours"), with its profile as an attribute
+    'next_firing': ('sensor', 'timestamp', 'Next Firing', False, 'mdi:calendar-clock'),
     'profiles': ('select', '', '', False, ''),
     'Resume_Program': ('button', '', '', False, ''),
     'Pause_Program': ('button', '', '', False, ''),
@@ -245,6 +248,9 @@ class HomeAssistant(object):
                 cfg['command_topic'] = self.topic('control/' + key)
             elif key == 'schedule':
                 cfg['json_attr_t'] = self.topic('schedule/attributes')
+            elif key == 'next_firing':
+                cfg['device_class'] = 'timestamp'
+                cfg['json_attr_t'] = self.topic('next_firing/attributes')
             elif component == 'binary_sensor':
                 cfg['payload_on'] = '1'
                 cfg['payload_off'] = '0'
@@ -305,6 +311,15 @@ class HomeAssistant(object):
             msgs.append(('progress', 0))
 
         msgs.append(('schedule', state.get('profile') if running else NO_PROFILE))
+        nxt = state.get('next_scheduled') or {}
+        start = nxt.get('start_time')
+        msgs.append(('next_firing', NO_PROFILE if not start else
+                     datetime.datetime.fromtimestamp(start).astimezone().isoformat()))
+        msgs.append(('next_firing/attributes', json.dumps({
+            'profile': nxt.get('profile'),
+            # a chained firing starts when the one before it ends, so its
+            # start time is only an estimate
+            'chained': bool(nxt.get('chained'))})))
         msgs.append(('schedule/attributes',
                      json.dumps(self.schedule_attributes(state, now))))
 

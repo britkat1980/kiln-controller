@@ -2498,3 +2498,14 @@ def test_api_profiles_remote_preview_invalid_profile(monkeypatch):
     status, body = get_path('/api/profiles/remote/preview', 'path=pottery%2Fx.json')
     assert status == '400 Bad Request'
     assert 'invalid profile' in body['error']
+
+
+def test_status_carries_the_next_scheduled_firing():
+    assert controller.oven.next_scheduled == controller.scheduler.next_run
+
+
+def test_glance_page_shows_scheduled_firings():
+    with open(os.path.join(controller.public_root, 'glance.html'), encoding='utf-8') as f:
+        page = f.read()
+    assert 'next_scheduled' in page
+    assert "'Scheduled'" in page

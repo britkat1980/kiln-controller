@@ -299,3 +299,34 @@ def test_shutdown_button_only_when_allowed(ha, monkeypatch):
 def test_shutdown_button_command(ha):
     ha.handle_command('Shutdown_Pi', 'PRESS')
     assert ha.commands == [('shutdown', None)]
+
+
+########################################################################
+# next scheduled firing
+########################################################################
+
+def test_next_firing_discovery_is_a_timestamp_with_attributes(ha):
+    configs = dict(ha.discovery_configs())
+    nxt = json.loads(configs['homeassistant/sensor/kiln_controller/next_firing/config'])
+    assert nxt['unique_id'] == 'Kittec_CB40_Next_Firing'
+    assert nxt['default_entity_id'] == 'sensor.Kittec_CB40_Next_Firing'
+    assert nxt['device_class'] == 'timestamp'
+    assert nxt['stat_t'] == 'Kittec_CB40/next_firing'
+    assert nxt['json_attr_t'] == 'Kittec_CB40/next_firing/attributes'
+
+
+def test_next_firing_state(ha):
+    start = 1795216080
+    msgs = dict(ha.state_messages(state(state='IDLE', profile=None, next_scheduled={
+        'id': 'b1', 'profile': 'cone-6-glaze-drop-hold', 'start_time': start, 'chained': False})))
+    when = datetime.datetime.fromisoformat(msgs['next_firing'])
+    assert when.tzinfo is not None
+    assert when.timestamp() == start
+    assert json.loads(msgs['next_firing/attributes']) == {
+        'profile': 'cone-6-glaze-drop-hold', 'chained': False}
+
+
+def test_next_firing_none_when_nothing_scheduled(ha):
+    msgs = dict(ha.state_messages(state(state='IDLE', profile=None)))
+    assert msgs['next_firing'] == 'None'
+    assert json.loads(msgs['next_firing/attributes']) == {'profile': None, 'chained': False}

@@ -1586,6 +1586,9 @@ def fire_scheduled_run(entry):
 # scheduled runs - fires future firings when their time arrives
 scheduler = Scheduler()
 scheduler.fire_callback = fire_scheduled_run
+# status broadcasts carry the next scheduled firing (web page, glance
+# view and home assistant show it while the kiln waits to start)
+oven.next_scheduled = scheduler.next_run
 scheduler.alert_emit = alert_manager.emit
 
 def reload_config_module():

@@ -1,4 +1,6 @@
 var state = "IDLE";
+// the next scheduled firing from the status feed: {profile, start_time, chained} or null
+var next_scheduled = null;
 var state_last = "";
 var run_started = null;
 var running_profile_name = null;
@@ -699,8 +701,18 @@ function setEditMode(on) {
             PAUSED:  { label: 'Paused',  color: 'warning' },
             TUNING:  { label: 'Tuning',  color: 'info' }
         }[state] || { label: state || 'Idle', color: 'secondary' };
+        // idle with a firing queued: say so, and when (the controller's
+        // own state stays IDLE until the firing starts)
+        var queued = (typeof next_scheduled !== 'undefined') ? next_scheduled : null;
+        var title = '';
+        if ((state === 'IDLE' || !state) && queued && queued.profile) {
+            status = { label: 'Scheduled', color: 'info' };
+            title = queued.profile + (queued.chained ? ' after the current firing' :
+                (queued.start_time ? ' at ' + new Date(queued.start_time * 1000).toLocaleString([], {weekday: 'short', hour: '2-digit', minute: '2-digit'}) : ''));
+        }
         badge.className = 'badge overview-status text-bg-' + status.color;
         badge.innerHTML = status.label;
+        badge.title = title;
     }
 
     function updateOverviewTemps(temperature, target)
@@ -2690,6 +2702,8 @@ function init()
             if (!running_profile_name) { backlog_profile_name = null; }
             renderProfiles();
         }
+
+        if (x.state !== undefined) { next_scheduled = x.next_scheduled || null; }
 
         if(state!="EDIT")
         {

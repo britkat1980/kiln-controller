@@ -142,6 +142,13 @@ body.stale #offline { display: block; }
         return 'var(--glow)';
     }
 
+    // "2 h 15 min" / "40 min"
+    function inWords(seconds) {
+        var h = Math.floor(seconds / 3600);
+        var m = Math.floor((seconds % 3600) / 60);
+        return h > 0 ? h + ' h ' + m + ' min' : m + ' min';
+    }
+
     function show(id, visible) { $(id).classList.toggle('hide', !visible); }
 
     function render(x) {
@@ -178,6 +185,24 @@ body.stale #offline { display: block; }
             show('d-rate', hot && typeof x.heat_rate === 'number');
             if (typeof x.heat_rate === 'number') {
                 $('rate').textContent = Math.round(x.heat_rate) + '°' + unit + '/h';
+            }
+            // a firing is queued: show when it starts instead of "Ready"
+            var next = x.next_scheduled;
+            if (state === 'IDLE' && next && next.profile) {
+                $('state').textContent = 'Scheduled';
+                $('profile').textContent = next.profile;
+                if (next.chained || !next.start_time) {
+                    $('remaining').textContent = 'Next';
+                    $('remaining-label').textContent = 'after the current firing';
+                } else {
+                    var start = new Date(next.start_time * 1000);
+                    var today = start.toDateString() === new Date().toDateString();
+                    $('remaining').textContent = (today ? '' :
+                        start.toLocaleDateString([], { weekday: 'short' }) + ' ') + clockTime(start);
+                    var wait = next.start_time - Date.now() / 1000;
+                    $('remaining-label').textContent = (wait > 60 ? 'starts in ' + inWords(wait) : 'starting')
+                        + (hot ? ' · kiln still cooling' : '');
+                }
             }
         }
         $('cone').textContent = x.cone || '--';

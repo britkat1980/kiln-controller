@@ -242,3 +242,30 @@ def test_run_loop_survives_fire_due_error(scheduler, monkeypatch):
         scheduler.run()
 
     assert len(sleeps) == 1
+
+
+########################################################################
+# next_run (shown while the kiln waits to start)
+########################################################################
+
+def test_next_run_none_when_nothing_scheduled(scheduler):
+    assert scheduler.next_run() is None
+
+
+def test_next_run_is_the_earliest_unfired(scheduler):
+    later = scheduler.add('glaze', 2000)
+    sooner = scheduler.add('bisque', 1000)
+    nxt = scheduler.next_run()
+    assert nxt == {'id': sooner['id'], 'profile': 'bisque',
+                   'start_time': 1000, 'chained': False}
+    scheduler.mark_fired(sooner)
+    assert scheduler.next_run()['id'] == later['id']
+    scheduler.mark_fired(later, status='skipped')
+    assert scheduler.next_run() is None
+
+
+def test_next_run_flags_chained(scheduler):
+    first = scheduler.add('bisque', 1000)
+    scheduler.add('glaze', 5000, chain_after='sched:' + first['id'])
+    scheduler.mark_fired(first)
+    assert scheduler.next_run()['chained'] is True
