@@ -144,6 +144,19 @@ class HeatWork(object):
         return True
 
 
+# position of cone 1 in CONE_MODELS
+CONE_ONE_INDEX = [model[0] for model in CONE_MODELS].index('1')
+
+
+def cone_number(index):
+    '''a heat-work index as the cone's own number: 6.0 is cone 6 at its
+    rated bend, 6.5 halfway to cone 7. cone 01 is 0, cone 02 is -1 and
+    so on down. None stays None.'''
+    if index is None:
+        return None
+    return index - CONE_ONE_INDEX + 1
+
+
 def cone_label(index, fraction=0.0):
     '''"5.4" for 40% of the way from cone 5 to 6; "04+30%" for the cones
     whose names start with 0, where a decimal would read as another cone'''

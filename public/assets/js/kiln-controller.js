@@ -873,12 +873,29 @@ function enterNewMode()
     $('form_profile_name').value = '';
     $('form_profile_name').setAttribute('placeholder', 'Please enter a name');
     $('form_profile_description').value = '';
+    $('form_profile_end_hold_at_cone').value = '';
     graph.profile.data = [];
     syncChartData();
     updateAxis();
     updateProfileTable();
     show($('profile_table'));
     showTab('profiles');
+}
+
+// a schedule's end_hold_at_cone as a number, or null when it is not set
+function profileEndHoldCone(prof)
+{
+    if (!prof || prof.end_hold_at_cone === undefined || prof.end_hold_at_cone === null || prof.end_hold_at_cone === '') { return null; }
+    var n = Number(prof.end_hold_at_cone);
+    return isFinite(n) ? n : null;
+}
+
+// the editor's "end top hold at cone" box: a number, or null when empty
+function parseEndHoldCone(text)
+{
+    if (text === undefined || text === null || String(text).trim() === '') { return null; }
+    var n = Number(text);
+    return isFinite(n) ? Math.round(n * 100) / 100 : null;
 }
 
 function enterEditMode(i)
@@ -890,6 +907,7 @@ function enterEditMode(i)
     show($('profile_editor'));
     $('form_profile_name').value = prof.name;
     $('form_profile_description').value = prof.description || '';
+    $('form_profile_end_hold_at_cone').value = profileEndHoldCone(prof) === null ? '' : profileEndHoldCone(prof);
     graph.profile.data = prof.data;
     syncChartData();
     updateAxis();
@@ -1033,6 +1051,8 @@ function saveProfile()
     }
 
     var profile = { "type": "profile", "data": data, "name": name, "description": $('form_profile_description').value }
+    var endHold = parseEndHoldCone(($('form_profile_end_hold_at_cone') || {}).value);
+    if (endHold !== null) { profile.end_hold_at_cone = endHold; }
     var put = { "cmd": "PUT", "profile": profile }
 
     ws_storage.send(JSON.stringify(put));
@@ -1215,6 +1235,8 @@ function shareProfile() {
         "temp_units": temp_scale,
         "description": $('form_profile_description').value || ''
     };
+    var shareEndHold = parseEndHoldCone(($('form_profile_end_hold_at_cone') || {}).value);
+    if (shareEndHold !== null) { profile.end_hold_at_cone = shareEndHold; }
     var category = $('form_share_category').value || 'pottery';
     fetch('/api/profiles/remote/upload', {
         method: 'POST',

@@ -116,6 +116,10 @@
       <span class="input-group-text">Description</span>
       <input id="form_profile_description" type="text" class="form-control" placeholder="What is this schedule for?" />
      </div>
+     <div class="input-group mt-2" title="End the hold at the schedule's highest temperature once the firing's heat-work reaches this cone (6.0 = cone 6 at its rated bend), measured at the thermocouple. The hold's length becomes the longest it can run. Leave empty to always run the full hold.">
+      <span class="input-group-text">End top hold at cone</span>
+      <input id="form_profile_end_hold_at_cone" type="number" step="0.1" min="-15" max="15" class="form-control" placeholder="off (always the full hold)" style="max-width: 260px;" />
+     </div>
      <div id="share_profile_row" class="mt-2" style="display:none">
       <div class="input-group">
        <span class="input-group-text">Share to Community</span>

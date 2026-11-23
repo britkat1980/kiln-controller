@@ -9,7 +9,7 @@ import digitalio
 import adafruit_bitbangio as bitbangio
 import statistics
 from temp import to_c, to_display, delta_to_c, delta_to_display, display_pidstats, corrected_temp
-from heatwork import HeatWork
+from heatwork import HeatWork, cone_number
 
 log = logging.getLogger(__name__)
 
@@ -701,6 +701,15 @@ class Oven(threading.Thread):
         '''shift the whole schedule forward in time by one time_step
         to wait for the kiln to catch up'''
         if config.kiln_must_catch_up == True:
+            # never on a hold: the kiln is already at temperature, so
+            # holding the clock only keeps it at peak heat for longer. at
+            # the top of a cone 6 glaze, leakage made the reading sag 3-6C
+            # below target and a 25 minute hold ran 71 (cone 8.3). climbs
+            # and falls still wait for the kiln.
+            hold_at = getattr(self.profile, 'hold_at', None)
+            if hold_at is not None and hold_at(self.runtime):
+                self.catching_up = False
+                return
             temp = corrected_temp(self.board.temp_sensor.temperature())
             window = delta_to_c(config.pid_control_window)
             # kiln too cold, wait for it to heat up
@@ -716,6 +725,31 @@ class Oven(threading.Thread):
                 self.catching_up = True;
                 return
             self.catching_up = False;
+
+    def end_hold_if_cone_reached(self):
+        '''on the hold at the schedule's peak, skip to the end of the hold
+        once the heat-work reaches the profile's end_hold_at_cone. the
+        cone figure counts from the thermocouple's readings, so set the
+        cone with witness cones (the middle of a full load has run about
+        0.7 of a cone behind). the drop-hold and the cool-down after add
+        about 0.1 more.'''
+        wanted = getattr(self.profile, 'end_hold_at_cone', None)
+        if wanted is None or not hasattr(self.profile, 'hold_at'):
+            return
+        hold = self.profile.hold_at(self.runtime)
+        if hold is None or hold[2] < self.profile.peak_temperature():
+            return
+        index, label = self.heat_work.equivalent()
+        reached = cone_number(index)
+        if reached is None or reached < wanted:
+            return
+        log.info("heat-work reached cone %.2f (%s), end_hold_at_cone %.2f: "
+                 "ending the %.0f%s hold after %.0f of %.0f minutes" % (
+                     reached, label, wanted, to_display(hold[2]),
+                     config.temp_scale, (self.runtime - hold[0]) / 60,
+                     (hold[1] - hold[0]) / 60))
+        self.runtime = hold[1]
+        self.start_time = self.get_start_time()
 
     def update_runtime(self):
 
@@ -1042,6 +1076,9 @@ class Oven(threading.Thread):
             if self.profile is not None:
                 state['profile_data'] = {"name": self.profile.name,
                                          "data": self.profile.data}
+                cone = getattr(self.profile, 'end_hold_at_cone', None)
+                if cone is not None:
+                    state['profile_data']['end_hold_at_cone'] = cone
         except Exception as e:
             log.error("could not embed profile data in restart state: %s"
                       % (e))
@@ -1175,8 +1212,9 @@ class Oven(threading.Thread):
         if isinstance(saved, dict) and saved.get("name") \
                 and isinstance(saved.get("data"), list):
             try:
-                profile = Profile(json.dumps({"name": saved["name"],
-                                              "data": saved["data"]}))
+                profile = Profile(json.dumps({
+                    "name": saved["name"], "data": saved["data"],
+                    "end_hold_at_cone": saved.get("end_hold_at_cone")}))
             except Exception as e:
                 log.error("automatic restart not possible, saved profile "
                           "data is invalid: %s" % (e))
@@ -1381,6 +1419,7 @@ class Oven(threading.Thread):
             self.save_automatic_restart_state()
             self.kiln_must_catch_up()
             self.update_runtime()
+            self.end_hold_if_cone_reached()
             self.update_target_temp()
             self.heat_then_cool()
             self.reset_if_emergency()
@@ -1578,6 +1617,35 @@ class Profile():
         obj = json.loads(json_data)
         self.name = obj["name"]
         self.data = sorted(obj["data"])
+        # end the hold at the schedule's peak once the firing's heat-work
+        # reaches this cone number (6.0 = cone 6 at its rated bend). the
+        # hold's own length is then the longest it can run. None: off.
+        self.end_hold_at_cone = self.cone_setting(obj.get("end_hold_at_cone"))
+
+    @staticmethod
+    def cone_setting(value):
+        if value is None or value == "" or isinstance(value, bool):
+            return None
+        try:
+            value = float(value)
+        except (TypeError, ValueError):
+            log.error("ignoring end_hold_at_cone %r, not a number" % (value,))
+            return None
+        return value if -15 <= value <= 15 else None
+
+    def peak_temperature(self):
+        return max(temp for (_, temp) in self.data)
+
+    def hold_at(self, time):
+        '''(start, end, temperature) of the hold (a level segment) that
+        time falls in, or None on a climb, a fall or outside the
+        schedule'''
+        prev_point, next_point = self.get_surrounding_points(time)
+        if prev_point is None or next_point[0] <= prev_point[0]:
+            return None
+        if prev_point[1] != next_point[1]:
+            return None
+        return (prev_point[0], next_point[0], prev_point[1])
 
     def get_duration(self):
         return max([t for (t, x) in self.data])

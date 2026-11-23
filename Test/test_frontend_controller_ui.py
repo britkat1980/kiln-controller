@@ -52,6 +52,7 @@ def js():
     context.eval(extract_function(src, 'populateShareCategories'))
     context.eval(extract_function(src, 'importRemoteProfile'))
     context.eval(extract_function(src, 'shareProfile'))
+    context.eval(extract_function(src, 'parseEndHoldCone'))
     context.eval(extract_function(src, 'escHtml'))
     context.eval(extract_function(src, 'slugifyProfileName'))
     context.eval(extract_function(src, 'catching_up_seconds'))
@@ -1602,3 +1603,31 @@ def test_status_badge_running_ignores_queued_firing(js):
     _badge(js, 'RUNNING', {'profile': 'glaze', 'start_time': 1, 'chained': True})
     assert js.eval('el.innerHTML') == 'Running'
     assert js.eval('el.title') == ''
+
+
+########################################################################
+# schedule editor: end top hold at cone
+########################################################################
+
+def end_hold_js():
+    src = open(JS_PATH).read()
+    ctx = quickjs.Context()
+    ctx.eval(extract_function(src, 'profileEndHoldCone'))
+    ctx.eval(extract_function(src, 'parseEndHoldCone'))
+    return ctx
+
+
+def test_parse_end_hold_cone():
+    js = end_hold_js()
+    assert js.eval('parseEndHoldCone("")') is None
+    assert js.eval('parseEndHoldCone("   ")') is None
+    assert js.eval('parseEndHoldCone("6.6")') == 6.6
+    assert js.eval('parseEndHoldCone("6.666")') == 6.67
+    assert js.eval('parseEndHoldCone("hot")') is None
+
+
+def test_profile_end_hold_cone():
+    js = end_hold_js()
+    assert js.eval('profileEndHoldCone({})') is None
+    assert js.eval('profileEndHoldCone({end_hold_at_cone: 6.6})') == 6.6
+    assert js.eval('profileEndHoldCone({end_hold_at_cone: null})') is None

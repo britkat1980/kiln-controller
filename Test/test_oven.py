@@ -2101,3 +2101,137 @@ def test_get_state_survives_a_scheduler_error():
     state = oven.get_state()
     assert state['next_scheduled'] is None
     assert state['state'] == 'IDLE'
+
+
+########################################################################
+# holds: no catch-up, and an optional end at a heat-work cone
+########################################################################
+
+# climb to 1222, hold 25 min at the peak, drop to 1165 and hold 30 min
+DROP_HOLD = {"name": "drop-hold", "data": [[0, 24], [18435, 1222], [19935, 1222],
+                                           [20235, 1165], [22035, 1165]]}
+
+
+def drop_hold(**extra):
+    return Profile(json.dumps(dict(DROP_HOLD, **extra)))
+
+
+class FakeHeatWork:
+    def __init__(self, index):
+        self.index = index
+
+    def equivalent(self):
+        return self.index, 'label'
+
+
+def test_profile_hold_at():
+    p = drop_hold()
+    assert p.hold_at(10000) is None                  # climb
+    assert p.hold_at(19000) == (18435, 19935, 1222)  # peak hold
+    assert p.hold_at(20000) is None                  # drop
+    assert p.hold_at(21000) == (20235, 22035, 1165)  # drop-hold
+    assert p.hold_at(99999) is None                  # after the end
+    assert p.peak_temperature() == 1222
+
+
+def test_profile_end_hold_at_cone_setting():
+    assert drop_hold().end_hold_at_cone is None
+    assert drop_hold(end_hold_at_cone=6.6).end_hold_at_cone == 6.6
+    assert drop_hold(end_hold_at_cone="6.6").end_hold_at_cone == 6.6
+    assert drop_hold(end_hold_at_cone="").end_hold_at_cone is None
+    assert drop_hold(end_hold_at_cone="hot").end_hold_at_cone is None
+    assert drop_hold(end_hold_at_cone=True).end_hold_at_cone is None
+    assert drop_hold(end_hold_at_cone=99).end_hold_at_cone is None
+
+
+def test_no_catch_up_on_a_hold(monkeypatch):
+    '''a reading sagging 10C below target on a hold must not stop the
+    clock: the kiln is at temperature, it would only cook longer'''
+    monkeypatch.setattr(config, 'kiln_must_catch_up', True)
+    monkeypatch.setattr(config, 'pid_control_window', 5)
+    oven = Oven()
+    oven.profile = drop_hold()
+    oven.runtime = 19000
+    oven.target = 1222
+    oven.board = FakeBoard(1212)
+    before = oven.start_time = 12345.0
+    oven.kiln_must_catch_up()
+    assert oven.catching_up is False
+    assert oven.start_time == before
+
+
+def test_catch_up_still_on_climbs_and_falls(monkeypatch):
+    monkeypatch.setattr(config, 'kiln_must_catch_up', True)
+    monkeypatch.setattr(config, 'pid_control_window', 5)
+    oven = Oven()
+    oven.profile = drop_hold()
+    oven.runtime = 10000            # climbing, kiln 20C behind
+    oven.target = 600
+    oven.board = FakeBoard(580)
+    oven.kiln_must_catch_up()
+    assert oven.catching_up is True
+    oven.runtime = 20100            # dropping, kiln still 20C above
+    oven.target = 1190
+    oven.board = FakeBoard(1210)
+    oven.catching_up = False
+    oven.kiln_must_catch_up()
+    assert oven.catching_up is True
+
+
+def _at_peak_hold(cone, index, runtime=19000):
+    oven = Oven()
+    oven.profile = drop_hold(end_hold_at_cone=cone) if cone is not None else drop_hold()
+    oven.runtime = runtime
+    oven.start_time = time.time() - runtime
+    oven.heat_work = FakeHeatWork(index)
+    return oven
+
+
+def test_peak_hold_ends_when_the_cone_is_reached():
+    oven = _at_peak_hold(6.6, 22 + 5.7)          # cone number 6.7
+    oven.end_hold_if_cone_reached()
+    assert oven.runtime == 19935                  # end of the peak hold
+    assert time.time() - oven.start_time == pytest.approx(19935, abs=2)
+    oven.update_target_temp()
+    assert oven.target == 1222                    # next: the drop
+
+
+def test_peak_hold_runs_on_below_the_cone():
+    oven = _at_peak_hold(6.6, 22 + 5.4)          # cone number 6.4
+    oven.end_hold_if_cone_reached()
+    assert oven.runtime == 19000
+
+
+def test_only_the_peak_hold_ends_early():
+    oven = _at_peak_hold(6.6, 22 + 6.0, runtime=21000)   # the drop-hold
+    oven.end_hold_if_cone_reached()
+    assert oven.runtime == 21000
+
+
+def test_no_early_end_without_the_setting_or_off_a_hold():
+    oven = _at_peak_hold(None, 22 + 9.0)
+    oven.end_hold_if_cone_reached()
+    assert oven.runtime == 19000
+    oven = _at_peak_hold(6.6, 22 + 9.0, runtime=10000)  # climbing
+    oven.end_hold_if_cone_reached()
+    assert oven.runtime == 10000
+
+
+def test_no_early_end_before_any_heat_work():
+    oven = _at_peak_hold(6.6, None)
+    oven.end_hold_if_cone_reached()
+    assert oven.runtime == 19000
+
+
+def test_end_hold_at_cone_survives_an_automatic_restart(tmp_path, monkeypatch):
+    monkeypatch.setattr(config, 'automatic_restart_state_file',
+                        str(tmp_path / 'state.json'))
+    oven = Oven()
+    oven.profile = drop_hold(end_hold_at_cone=6.6)
+    oven.state = 'RUNNING'
+    oven.save_state()
+    d = json.load(open(tmp_path / 'state.json'))
+    assert d['profile_data']['end_hold_at_cone'] == 6.6
+    oven2, _ = _restart_env(tmp_path, monkeypatch, d)
+    assert oven2.automatic_restart() is True
+    assert oven2.profile.end_hold_at_cone == 6.6

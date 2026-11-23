@@ -203,3 +203,11 @@ def test_heat_work_without_a_board():
     bare = oven_module.Oven()
     bare.update_heat_work()
     bare.update_heat_work()  # must not raise
+
+
+def test_cone_number():
+    assert heatwork.CONE_ONE_INDEX == 22
+    assert heatwork.cone_number(None) is None
+    assert heatwork.cone_number(27.0) == 6.0      # cone 6
+    assert heatwork.cone_number(21.0) == 0.0      # cone 01
+    assert heatwork.cone_number(17.4) == pytest.approx(-3.6)

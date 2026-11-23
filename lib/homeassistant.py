@@ -15,6 +15,7 @@ import logging
 import time
 
 import config
+import heatwork
 
 log = logging.getLogger(__name__)
 
@@ -90,9 +91,8 @@ ENTITIES = {
 # pidstats keys whose topic name differs from the pid's own key
 PIDSTAT_TOPICS = {'timeDelta': 'timedelta'}
 
-# position of cone 1 in heatwork.CONE_MODELS, so cone_number is the
-# cone's own number from cone 1 up
-CONE_ONE_INDEX = 22
+# position of cone 1 in heatwork.CONE_MODELS (see heatwork.cone_number)
+CONE_ONE_INDEX = heatwork.CONE_ONE_INDEX
 
 # discovery topics are <prefix>/<component>/<NODE_ID>/<key>/config
 NODE_ID = 'kiln_controller'
@@ -297,7 +297,7 @@ class HomeAssistant(object):
         msgs.append(('name', self.base))
         msgs.append(('cone', state.get('cone') or NO_PROFILE))
         index = state.get('cone_index')
-        msgs.append(('cone_number', NO_PROFILE if index is None else round(index - CONE_ONE_INDEX + 1, 2)))
+        msgs.append(('cone_number', NO_PROFILE if index is None else round(heatwork.cone_number(index), 2)))
 
         running = state.get('state') in ('RUNNING', 'PAUSED')
         totaltime = state.get('totaltime') or 0
